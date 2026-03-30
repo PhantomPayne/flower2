@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+{% block title %}Tasks{% endblock %}
+
+{% macro page_url(new_offset) -%}
+?offset={{ new_offset }}&limit={{ limit }}{% if filter_state %}&state={{ filter_state }}{% endif %}{% if filter_worker %}&worker={{ filter_worker }}{% endif %}{% if filter_name %}&name={{ filter_name }}{% endif %}
+{%- endmacro %}
+
+{% block content %}
+<h1>Tasks</h1>
+
+<!-- Filters -->
+<form class="filter-bar" method="get" action="/tasks">
+  <select name="state" class="form-control">
+    <option value="">All states</option>
+    {% for s in ["PENDING","RECEIVED","STARTED","SUCCESS","FAILURE","RETRY","REVOKED"] %}
+    <option value="{{ s }}" {% if filter_state == s %}selected{% endif %}>{{ s }}</option>
+    {% endfor %}
+  </select>
+  <select name="worker" class="form-control">
+    <option value="">All workers</option>
+    {% for w in workers %}
+    <option value="{{ w.hostname }}" {% if filter_worker == w.hostname %}selected{% endif %}>
+      {{ w.hostname }}
+    </option>
+    {% endfor %}
+  </select>
+  <input type="text" name="name" placeholder="Task name contains…" class="form-control"
+         value="{{ filter_name or '' }}"/>
+  <button type="submit" class="btn btn-primary">Filter</button>
+  <a href="/tasks" class="btn">Clear</a>
+</form>
+
+<!-- Task table -->
+<div class="table-wrapper">
+  <table class="data-table" id="task-table">
+    <thead>
+      <tr>
+        <th>UUID</th>
+        <th>Name</th>
+        <th>State</th>
+        <th>Worker</th>
+        <th>Queue</th>
+        <th>Received</th>
+        <th>Wait (s)</th>
+        <th>Runtime (s)</th>
+        <th>Retries</th>
+        <th>Actions</th>
+      </tr>
+    </thead>
+    <tbody id="task-tbody">
+      {% for t in tasks %}
+      {% include "task_row.html" %}
+      {% endfor %}
+      {% if not tasks %}
+      <tr id="empty-row"><td colspan="10" class="empty">No tasks found.</td></tr>
+      {% endif %}
+    </tbody>
+  </table>
+</div>
+
+<!-- Pagination -->
+<div class="pagination">
+  {% if offset > 0 %}
+  <a href="{{ page_url([offset - limit, 0] | max) }}" class="btn">← Previous</a>
+  {% endif %}
+  <span>Showing {{ offset + 1 }}–{{ offset + tasks | length }}</span>
+  {% if tasks | length == limit %}
+  <a href="{{ page_url(offset + limit) }}" class="btn">Next →</a>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const STATE_COLORS = {
+  SUCCESS: "green", FAILURE: "red", STARTED: "blue",
+  RETRY: "yellow", REVOKED: "red", RECEIVED: "blue", PENDING: ""
+};
+
+function formatTs(ts) {
+  if (!ts) return "–";
+  return new Date(ts * 1000).toLocaleString();
+}
+function fmt(v, digits=3) {
+  if (v == null) return "–";
+  return parseFloat(v).toFixed(digits);
+}
+
+function upsertTaskRow(t) {
+  const empty = document.getElementById("empty-row");
+  if (empty) empty.remove();
+
+  const tbody = document.getElementById("task-tbody");
+  let row = document.getElementById("task-" + t.uuid);
+  if (!row) {
+    row = document.createElement("tr");
+    row.id = "task-" + t.uuid;
+    tbody.prepend(row);
+  }
+  const color = STATE_COLORS[t.state] || "";
+  row.innerHTML = `
+    <td class="mono truncate" title="${t.uuid}">${t.uuid.substring(0,8)}…</td>
+    <td class="truncate" title="${t.name || ''}">${t.name || '–'}</td>
+    <td><span class="badge badge-${color}">${t.state}</span></td>
+    <td class="truncate">${t.worker || '–'}</td>
+    <td>${t.queue || '–'}</td>
+    <td>${formatTs(t.received_at)}</td>
+    <td>${fmt(t.wait_time)}</td>
+    <td>${fmt(t.runtime)}</td>
+    <td>${t.retries || 0}</td>
+    <td>
+      ${["PENDING","RECEIVED","STARTED"].includes(t.state)
+        ? `<button class="btn btn-sm btn-danger" onclick="revokeTask('${t.uuid}')">Revoke</button>`
+        : ''}
+    </td>
+  `;
+}
+
+function onWSMessage(msg) {
+  if (msg.type === "task_updated") upsertTaskRow(msg.data);
+}
+
+async function revokeTask(uuid) {
+  if (!confirm(`Revoke task ${uuid}?`)) return;
+  const res = await fetch(`/api/tasks/${uuid}`, {method: "DELETE"});
+  if (res.ok) {
+    const row = document.getElementById("task-" + uuid);
+    if (row) {
+      row.cells[2].innerHTML = '<span class="badge badge-red">REVOKED</span>';
+      row.cells[9].innerHTML = "";
+    }
+  } else {
+    alert("Error: " + await res.text());
+  }
+}
+</script>
+{% endblock %}

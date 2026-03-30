@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}Workers{% endblock %}
+
+{% block content %}
+<h1>Workers</h1>
+
+{% if workers %}
+{% for w in workers %}
+<div class="worker-card" id="wcard-{{ w.hostname | replace('.', '-') | replace('@', '-') }}">
+  <div class="worker-header">
+    <span class="worker-name">{{ w.hostname }}</span>
+    <span class="badge badge-{{ 'green' if w.status == 'online' else 'red' }}">{{ w.status }}</span>
+  </div>
+  <div class="worker-meta">
+    {% if w.pid %}<span>PID: {{ w.pid }}</span>{% endif %}
+    {% if w.concurrency %}<span>Concurrency: {{ w.concurrency }}</span>{% endif %}
+    {% if w.pool_implementation %}<span>Pool: {{ w.pool_implementation }}</span>{% endif %}
+    {% if w.heartbeat_at %}<span>Last heartbeat: {{ w.heartbeat_at | format_ts }}</span>{% endif %}
+  </div>
+  <div class="worker-queues">
+    Queues:
+    {% for q in w.queues %}<span class="queue-tag">{{ q }}</span>{% else %}–{% endfor %}
+  </div>
+  <div class="worker-tasks">
+    <div class="wt-section">
+      <strong>Active ({{ w.active_tasks | length }})</strong>
+      <ul>{% for tid in w.active_tasks %}<li class="mono">{{ tid }}</li>{% else %}<li class="empty">none</li>{% endfor %}</ul>
+    </div>
+    <div class="wt-section">
+      <strong>Reserved ({{ w.reserved_tasks | length }})</strong>
+      <ul>{% for tid in w.reserved_tasks %}<li class="mono">{{ tid }}</li>{% else %}<li class="empty">none</li>{% endfor %}</ul>
+    </div>
+  </div>
+  <div class="worker-actions">
+    <button class="btn btn-sm" onclick="growPool('{{ w.hostname }}')">+1 Worker</button>
+    <button class="btn btn-sm" onclick="shrinkPool('{{ w.hostname }}')">-1 Worker</button>
+    <button class="btn btn-sm btn-danger" onclick="shutdownWorker('{{ w.hostname }}')">Shutdown</button>
+  </div>
+</div>
+{% endfor %}
+{% else %}
+<p class="empty">No workers discovered yet.</p>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function growPool(hostname) {
+  await fetch(`/api/workers/${encodeURIComponent(hostname)}/pool/grow`, {method:"POST"});
+}
+async function shrinkPool(hostname) {
+  await fetch(`/api/workers/${encodeURIComponent(hostname)}/pool/shrink`, {method:"POST"});
+}
+async function shutdownWorker(hostname) {
+  if (!confirm(`Shutdown worker ${hostname}?`)) return;
+  const res = await fetch(`/api/workers/${encodeURIComponent(hostname)}/shutdown`, {method:"POST"});
+  if (res.ok) alert("Shutdown signal sent.");
+  else alert("Error: " + await res.text());
+}
+
+function onWSMessage(msg) {
+  if (msg.type !== "worker_updated") return;
+  const w = msg.data;
+  const id = "wcard-" + w.hostname.replace(/[.@]/g, "-");
+  const card = document.getElementById(id);
+  if (!card) return;
+  const badge = card.querySelector(".badge");
+  if (badge) {
+    badge.textContent = w.status;
+    badge.className = "badge badge-" + (w.status === "online" ? "green" : "red");
+  }
+}
+</script>
+{% endblock %}

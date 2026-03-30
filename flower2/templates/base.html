@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>flower2 – {% block title %}Celery Monitor{% endblock %}</title>
+  <link rel="stylesheet" href="/static/style.css"/>
+</head>
+<body>
+  <nav class="navbar">
+    <a class="brand" href="/">🌸 flower2</a>
+    <div class="nav-links">
+      <a href="/" class="nav-link">Dashboard</a>
+      <a href="/tasks" class="nav-link">Tasks</a>
+      <a href="/workers" class="nav-link">Workers</a>
+      <a href="/docs" class="nav-link" target="_blank">API</a>
+    </div>
+    <span class="ws-status" id="ws-status" title="Real-time connection status">⚪ connecting…</span>
+  </nav>
+
+  <main class="container">
+    {% block content %}{% endblock %}
+  </main>
+
+  <script>
+    // -----------------------------------------------------------------------
+    // WebSocket real-time connection
+    // -----------------------------------------------------------------------
+    const WS_URL = "{{ ws_url }}";
+    let ws = null;
+    let reconnectDelay = 1000;
+    let reconnectTimer = null;
+
+    function wsConnect() {
+      const statusEl = document.getElementById("ws-status");
+      ws = new WebSocket(WS_URL);
+
+      ws.onopen = () => {
+        statusEl.textContent = "🟢 live";
+        statusEl.title = "Connected – receiving real-time updates";
+        reconnectDelay = 1000;
+        onWSOpen();
+      };
+
+      ws.onmessage = (evt) => {
+        try { onWSMessage(JSON.parse(evt.data)); } catch(e) {}
+      };
+
+      ws.onclose = () => {
+        statusEl.textContent = "🔴 offline";
+        statusEl.title = "Disconnected – attempting to reconnect";
+        if (reconnectTimer) clearTimeout(reconnectTimer);
+        reconnectTimer = setTimeout(wsConnect, reconnectDelay);
+        reconnectDelay = Math.min(reconnectDelay * 2, 30000);
+      };
+
+      ws.onerror = () => ws.close();
+    }
+
+    function onWSOpen() {}   // override per page
+    function onWSMessage(msg) {}  // override per page
+
+    document.addEventListener("DOMContentLoaded", wsConnect);
+  </script>
+
+  {% block scripts %}{% endblock %}
+</body>
+</html>
