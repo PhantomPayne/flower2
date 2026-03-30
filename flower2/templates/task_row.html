@@ -1,0 +1,17 @@
+{% set state_color = {"SUCCESS": "green", "FAILURE": "red", "STARTED": "blue", "RETRY": "yellow", "REVOKED": "red", "RECEIVED": "blue", "PENDING": ""} %}
+<tr id="task-{{ t.uuid }}">
+  <td class="mono truncate" title="{{ t.uuid }}">{{ t.uuid[:8] }}…</td>
+  <td class="truncate" title="{{ t.name or '' }}">{{ t.name or '–' }}</td>
+  <td><span class="badge badge-{{ state_color.get(t.state, '') }}">{{ t.state }}</span></td>
+  <td class="truncate">{{ t.worker or '–' }}</td>
+  <td>{{ t.queue or '–' }}</td>
+  <td>{{ t.received_at | format_ts if t.received_at else '–' }}</td>
+  <td>{{ "%.3f" % t.wait_time if t.wait_time is not none else '–' }}</td>
+  <td>{{ "%.3f" % t.runtime if t.runtime is not none else '–' }}</td>
+  <td>{{ t.retries }}</td>
+  <td>
+    {% if t.state in ["PENDING", "RECEIVED", "STARTED"] %}
+    <button class="btn btn-sm btn-danger" onclick="revokeTask('{{ t.uuid }}')">Revoke</button>
+    {% endif %}
+  </td>
+</tr>

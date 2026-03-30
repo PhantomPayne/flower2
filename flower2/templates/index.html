@@ -1,0 +1,146 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+
+{% block content %}
+<h1>Dashboard</h1>
+
+<!-- Stat cards -->
+<div class="stat-grid" id="stat-grid">
+  <div class="stat-card stat-green">
+    <div class="stat-value" id="s-workers-online">{{ stats.workers_online }}</div>
+    <div class="stat-label">Workers online</div>
+  </div>
+  <div class="stat-card stat-red">
+    <div class="stat-value" id="s-workers-offline">{{ stats.workers_offline }}</div>
+    <div class="stat-label">Workers offline</div>
+  </div>
+  <div class="stat-card stat-blue">
+    <div class="stat-value" id="s-active">{{ stats.tasks_active }}</div>
+    <div class="stat-label">Active tasks</div>
+  </div>
+  <div class="stat-card stat-yellow">
+    <div class="stat-value" id="s-reserved">{{ stats.tasks_reserved }}</div>
+    <div class="stat-label">Reserved tasks</div>
+  </div>
+  <div class="stat-card stat-green">
+    <div class="stat-value" id="s-succeeded">{{ stats.tasks_succeeded }}</div>
+    <div class="stat-label">Succeeded</div>
+  </div>
+  <div class="stat-card stat-red">
+    <div class="stat-value" id="s-failed">{{ stats.tasks_failed }}</div>
+    <div class="stat-label">Failed</div>
+  </div>
+  <div class="stat-card stat-yellow">
+    <div class="stat-value" id="s-retried">{{ stats.tasks_retried }}</div>
+    <div class="stat-label">Retried</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-value" id="s-queued">{{ stats.queued_messages }}</div>
+    <div class="stat-label">Queued messages</div>
+  </div>
+</div>
+
+<!-- Workers section -->
+<section>
+  <h2>Workers</h2>
+  {% if workers %}
+  <table class="data-table" id="worker-table">
+    <thead>
+      <tr>
+        <th>Hostname</th>
+        <th>Status</th>
+        <th>Active</th>
+        <th>Reserved</th>
+        <th>Concurrency</th>
+        <th>Queues</th>
+        <th>Completed</th>
+        <th>Last heartbeat</th>
+        <th>Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for w in workers %}
+      <tr id="worker-{{ w.hostname | replace('.', '-') | replace('@', '-') }}">
+        <td><a href="/workers">{{ w.hostname }}</a></td>
+        <td><span class="badge badge-{{ 'green' if w.status == 'online' else 'red' }}">{{ w.status }}</span></td>
+        <td>{{ w.active_tasks | length }}</td>
+        <td>{{ w.reserved_tasks | length }}</td>
+        <td>{{ w.concurrency or '–' }}</td>
+        <td>{{ w.queues | join(', ') or '–' }}</td>
+        <td>{{ w.tasks_completed }}</td>
+        <td class="ts" data-ts="{{ w.heartbeat_at or '' }}">
+          {{ w.heartbeat_at | format_ts if w.heartbeat_at else '–' }}
+        </td>
+        <td>
+          <button class="btn btn-sm btn-danger" onclick="shutdownWorker('{{ w.hostname }}')">Shutdown</button>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">No workers discovered yet. Make sure your workers send events
+    (<code>--events</code> flag or <code>CELERY_SEND_TASK_EVENTS=true</code>).</p>
+  {% endif %}
+</section>
+
+<!-- Queues section -->
+{% if queues %}
+<section>
+  <h2>Queues</h2>
+  <table class="data-table">
+    <thead>
+      <tr><th>Queue</th><th>Messages</th></tr>
+    </thead>
+    <tbody id="queue-tbody">
+      {% for q in queues %}
+      <tr id="queue-{{ q.name }}">
+        <td>{{ q.name }}</td>
+        <td>{{ q.messages }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+function onWSMessage(msg) {
+  if (msg.type === "stats_updated") {
+    const s = msg.data;
+    document.getElementById("s-workers-online").textContent = s.workers_online ?? "–";
+    document.getElementById("s-workers-offline").textContent = s.workers_offline ?? "–";
+    document.getElementById("s-active").textContent = s.tasks_active ?? "–";
+    document.getElementById("s-reserved").textContent = s.tasks_reserved ?? "–";
+    document.getElementById("s-succeeded").textContent = s.tasks_succeeded ?? "–";
+    document.getElementById("s-failed").textContent = s.tasks_failed ?? "–";
+    document.getElementById("s-retried").textContent = s.tasks_retried ?? "–";
+    document.getElementById("s-queued").textContent = s.queued_messages ?? "–";
+  }
+  if (msg.type === "worker_updated") {
+    const w = msg.data;
+    const rowId = "worker-" + w.hostname.replace(/[.@]/g, "-");
+    const row = document.getElementById(rowId);
+    if (row) {
+      row.cells[1].innerHTML = `<span class="badge badge-${w.status === "online" ? "green" : "red"}">${w.status}</span>`;
+      row.cells[2].textContent = (w.active_tasks || []).length;
+      row.cells[3].textContent = (w.reserved_tasks || []).length;
+    }
+  }
+  if (msg.type === "queue_updated") {
+    const q = msg.data;
+    const row = document.getElementById("queue-" + q.name);
+    if (row) row.cells[1].textContent = q.messages;
+  }
+}
+
+async function shutdownWorker(hostname) {
+  if (!confirm(`Shutdown worker ${hostname}?`)) return;
+  const res = await fetch(`/api/workers/${encodeURIComponent(hostname)}/shutdown`, {method: "POST"});
+  if (res.ok) alert("Shutdown signal sent.");
+  else alert("Error: " + await res.text());
+}
+</script>
+{% endblock %}
